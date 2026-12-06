@@ -505,9 +505,9 @@ function renderCajaView() {
   }
 }
 
-
 window.abrirTurnoCaja = async function() {
   const cajaId = document.getElementById('apertura-caja-id').value;
+
   const efectivo = Number(
     document.getElementById('apertura-efectivo').value
   );
@@ -516,29 +516,54 @@ window.abrirTurnoCaja = async function() {
     return showToast('Selecciona una caja', 'error');
   }
 
-  if (!Number.isFinite(efectivo) || efectivo < 0) {
+  if (!state.user || !state.user.id) {
+    return showToast('No hay un usuario autenticado', 'error');
+  }
+
+  if (
+    document.getElementById('apertura-efectivo').value.trim() === '' ||
+    !Number.isFinite(efectivo) ||
+    efectivo < 0
+  ) {
     return showToast('Ingresa un efectivo inicial válido', 'error');
   }
 
-  const { data, error } = await supabaseClient
-    .from('turnos_caja')
-    .insert({
-      caja_id: cajaId,
-      usuario_id: state.user.id,
-      efectivo_inicial: efectivo,
-      estado: 'abierto'
-    })
-    .select('*, cajas(nombre)')
-    .single();
+  const btn = document.querySelector('#caja-status-card button');
 
-  if (error) {
-    return showToast(error.message, 'error');
+  if (btn) btn.disabled = true;
+
+  try {
+    const { data, error } = await supabaseClient
+      .from('turnos_caja')
+      .insert({
+        caja_id: cajaId,
+        cajero_id: state.user.id,
+        efectivo_inicial: efectivo,
+        estado: 'abierto'
+      })
+      .select('*, cajas(nombre)')
+      .single();
+
+    if (error) {
+      console.error('Error abriendo caja:', error);
+      showToast(error.message, 'error');
+
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    state.turnoActivo = data;
+
+    updateTurnoUI();
+
+    showToast('¡Caja abierta correctamente!', 'success');
+
+  } catch (err) {
+    console.error(err);
+    showToast('Error inesperado al abrir caja', 'error');
+
+    if (btn) btn.disabled = false;
   }
-
-  state.turnoActivo = data;
-  updateTurnoUI();
-
-  showToast('Turno de caja abierto correctamente', 'success');
 };
 
  
