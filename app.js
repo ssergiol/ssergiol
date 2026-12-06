@@ -1240,6 +1240,33 @@ async function loadHistorialCajas() {
 // ============================================================
 
 function renderAuditoriaCajas() {
+    // Verificar que exista el HTML de auditoría.
+  const elementosAuditoria = [
+    'auditoria-total-cierres',
+    'auditoria-correctos',
+    'auditoria-faltantes',
+    'auditoria-sobrantes',
+    'auditoria-ventas',
+    'auditoria-entradas',
+    'auditoria-retiros',
+    'historial-cierres-tbody'
+  ];
+
+  const faltantesHTML = elementosAuditoria.filter(
+    id => !document.getElementById(id)
+  );
+
+  if (faltantesHTML.length > 0) {
+    console.error(
+      'Faltan elementos HTML de auditoría:',
+      faltantesHTML
+    );
+
+    return showToast(
+      'Faltan elementos HTML del módulo de auditoría',
+      'error'
+    );
+  }
 
   const desde = document.getElementById(
     'filtro-cierre-desde'
