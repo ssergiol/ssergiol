@@ -505,5 +505,334 @@ function renderCajaView() {
   }
 }
 
+
 window.abrirTurnoCaja = async function() {
+  const cajaId = document.getElementById('apertura-caja-id').value;
+  const efectivo = Number(
+    document.getElementById('apertura-efectivo').value
+  );
+
+  if (!cajaId) {
+    return showToast('Selecciona una caja', 'error');
+  }
+
+  if (!Number.isFinite(efectivo) || efectivo < 0) {
+    return showToast('Ingresa un efectivo inicial válido', 'error');
+  }
+
+  const { data, error } = await supabaseClient
+    .from('turnos_caja')
+    .insert({
+      caja_id: cajaId,
+      usuario_id: state.user.id,
+      efectivo_inicial: efectivo,
+      estado: 'abierto'
+    })
+    .select('*, cajas(nombre)')
+    .single();
+
+  if (error) {
+    return showToast(error.message, 'error');
+  }
+
+  state.turnoActivo = data;
+  updateTurnoUI();
+
+  showToast('Turno de caja abierto correctamente', 'success');
+};
+
+window.cerrarTurnoCaja = async function() {
+  if (!state.turnoActivo) {
+    return showToast('No hay un turno abierto', 'error');
+  }
+
+  const input = document.getElementById('cierre-efectivo-contado');
+  const efectivoContado = Number(input.value);
+
+  if (input.value.trim() === '' ||
+      !Number.isFinite(efectivoContado) ||
+      efectivoContado < 0) {
+    return showToast('Ingresa el efectivo contado', 'error');
+  }
+
+  const { error } = await supabaseClient
+    .from('turnos_caja')
+    .update({
+      estado: 'cerrado',
+      efectivo_final: efectivoContado,
+      cierre: new Date().toISOString()
+    })
+    .eq('id', state.turnoActivo.id);
+
+  if (error) {
+    return showToast(error.message, 'error');
+  }
+
+  state.turnoActivo = null;
+  updateTurnoUI();
+
+  showToast('Turno cerrado correctamente', 'success');
+};
+
+// ============================================================
+// EVENTOS DE LA APLICACIÓN
+// ============================================================
+
+function setupEventListeners() {
+
+  // LOGIN
+  document.getElementById('login-form')
+    .addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const btn = document.getElementById('btn-login');
+
+      btn.disabled = true;
+
+      const { data, error } = await supabaseClient.auth.signInWithPassword({
+        email,
+        password
+      });
+
+      btn.disabled = false;
+
+      if (error) {
+        return showToast(error.message, 'error');
+      }
+
+      await initAppSession(data.user);
+    });
+
+  // CERRAR SESIÓN
+  document.getElementById('btn-logout')
+    .addEventListener('click', async () => {
+      const { error } = await supabaseClient.auth.signOut();
+
+      if (error) return showToast(error.message, 'error');
+
+      location.reload();
+    });
+
+  // NAVEGACIÓN
+  document.querySelectorAll('.nav-item[data-view]')
+    .forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-item[data-view]')
+          .forEach(b => b.classList.remove('active'));
+
+        document.querySelectorAll('.view-section')
+          .forEach(v => v.classList.remove('active'));
+
+        btn.classList.add('active');
+
+        const view = btn.dataset.view;
+
+        document.getElementById(`view-${view}`)
+          .classList.add('active');
+
+        const titles = {
+          pos: 'Punto de Venta',
+          inventario: 'Inventario',
+          compras: 'Compras',
+          ventas: 'Historial de Ventas',
+          caja: 'Control de Caja'
+        };
+
+        document.getElementById('view-title').textContent =
+          titles[view] || 'Abarrotes POS';
+
+        if (view === 'ventas') loadHistorialVentas();
+      });
+    });
+
+  // CATEGORÍAS
+  document.getElementById('pos-categories')
+    .addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat]');
+      if (!btn) return;
+
+      state.selectedCategory = btn.dataset.cat;
+      renderCategoriasPOS();
+      renderProductosPOS();
+    });
+
+  // BUSCADOR POS
+  document.getElementById('pos-search')
+    .addEventListener('input', renderProductosPOS);
+
+  // BUSCADOR INVENTARIO
+  document.getElementById('inv-search')
+    .addEventListener('input', renderInventarioTable);
+
+  document.getElementById('filter-low-stock')
+    .addEventListener('change', renderInventarioTable);
+
+  // CARRITO
+  document.getElementById('btn-clear-cart')
+    .addEventListener('click', () => {
+      state.carrito = [];
+      renderCart();
+    });
+
+  document.getElementById('cart-discount')
+    .addEventListener('input', calculateTotals);
+
+  document.getElementById('payment-received')
+    .addEventListener('input', calculateTotals);
+
+  document.getElementById('btn-checkout')
+    .addEventListener('click', procesarVenta);
+
+  // INVENTARIO
+  document.getElementById('btn-new-product')
+    .addEventListener('click', () => {
+      document.getElementById('modal-producto')
+        .classList.remove('hidden');
+    });
+
+  document.getElementById('btn-confirm-ajuste')
+    .addEventListener('click', confirmarAjusteInventario);
+
+  // COMPRAS
+  document.getElementById('btn-add-compra-item')
+    .addEventListener('click', () => {
+      const id = document.getElementById('compra-producto-select').value;
+      const cantidad = Number(document.getElementById('compra-cantidad').value);
+      const costo = Number(document.getElementById('compra-costo').value);
+
+      const producto = state.productos.find(p => p.id === id);
+
+      if (!producto || !Number.isFinite(cantidad) ||
+          !Number.isFinite(costo) || cantidad <= 0 || costo < 0) {
+        return showToast('Verifica producto, cantidad y costo', 'error');
+      }
+
+      state.compraItems.push({
+        producto_id: id,
+        nombre: producto.nombre,
+        cantidad,
+        costo_unitario: costo
+      });
+
+      renderCompraItems();
+
+      document.getElementById('compra-cantidad').value = '';
+      document.getElementById('compra-costo').value = '';
+    });
+
+  document.getElementById('btn-save-compra')
+    .addEventListener('click', guardarCompra);
+
+  // PERSONALIZACIÓN
+  document.getElementById('btn-open-settings')
+    .addEventListener('click', () => {
+      document.getElementById('modal-settings')
+        .classList.remove('hidden');
+    });
+
+  document.getElementById('btn-save-settings')
+    .addEventListener('click', () => {
+      const name = document.getElementById('custom-store-name').value.trim();
+      const color = document.getElementById('custom-primary-color').value;
+      const message = document.getElementById('custom-ticket-msg').value;
+
+      if (!name) return showToast('Ingresa el nombre de la tienda', 'error');
+
+      state.config.storeName = name;
+      state.config.primaryColor = color;
+      state.config.ticketMsg = message;
+
+      localStorage.setItem('pos_store_name', name);
+      localStorage.setItem('pos_primary_color', color);
+      localStorage.setItem('pos_ticket_msg', message);
+
+      applyCustomConfig();
+
+      document.getElementById('modal-settings')
+        .classList.add('hidden');
+
+      showToast('Configuración guardada', 'success');
+    });
+
+  // CAMBIO DE TEMA
+  document.getElementById('btn-theme-toggle')
+    .addEventListener('click', () => {
+      state.config.theme =
+        state.config.theme === 'light' ? 'dark' : 'light';
+
+      localStorage.setItem('pos_theme', state.config.theme);
+      applyCustomConfig();
+    });
+
+  // CERRAR MODALES
+  document.querySelectorAll('.close-modal')
+    .forEach(btn => {
+      btn.addEventListener('click', () => {
+        btn.closest('.modal').classList.add('hidden');
+      });
+    });
+
+  // GUARDAR PRODUCTO
+  document.getElementById('btn-save-product')
+    .addEventListener('click', guardarNuevoProducto);
+
+  // ATAJO F2
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F2') {
+      e.preventDefault();
+
+      if (!document.getElementById('btn-checkout').disabled) {
+        procesarVenta();
+      }
+    }
+  });
+}
+
+// ============================================================
+// REGISTRO DE PRODUCTOS
+// ============================================================
+
+async function guardarNuevoProducto() {
+  const producto = {
+    sku: document.getElementById('prod-sku').value.trim(),
+    codigo_barras: document.getElementById('prod-barcode').value.trim() || null,
+    nombre: document.getElementById('prod-nombre').value.trim(),
+    categoria_id: document.getElementById('prod-categoria').value || null,
+    unidad: document.getElementById('prod-unidad').value,
+    costo: Number(document.getElementById('prod-costo').value),
+    precio: Number(document.getElementById('prod-precio').value),
+    stock: Number(document.getElementById('prod-stock').value),
+    stock_minimo: 5,
+    activo: true
+  };
+
+  if (!producto.sku || !producto.nombre) {
+    return showToast('SKU y nombre son obligatorios', 'error');
+  }
+
+  if (![producto.costo, producto.precio, producto.stock].every(Number.isFinite) ||
+      producto.costo < 0 || producto.precio < 0 || producto.stock < 0) {
+    return showToast('Verifica los valores numéricos', 'error');
+  }
+
+  const { error } = await supabaseClient
+    .from('productos')
+    .insert(producto);
+
+  if (error) return showToast(error.message, 'error');
+
+  showToast('Producto registrado correctamente', 'success');
+
+  document.getElementById('modal-producto')
+    .classList.add('hidden');
+
+  await loadProductos();
+}
+
+// ============================================================
+// FIN DE LA APLICACIÓN
+// ============================================================
+
   const caja
