@@ -541,6 +541,7 @@ window.abrirTurnoCaja = async function() {
   showToast('Turno de caja abierto correctamente', 'success');
 };
 
+ 
 window.cerrarTurnoCaja = async function() {
   if (!state.turnoActivo) {
     return showToast('No hay un turno abierto', 'error');
@@ -549,30 +550,55 @@ window.cerrarTurnoCaja = async function() {
   const input = document.getElementById('cierre-efectivo-contado');
   const efectivoContado = Number(input.value);
 
-  if (input.value.trim() === '' ||
-      !Number.isFinite(efectivoContado) ||
-      efectivoContado < 0) {
-    return showToast('Ingresa el efectivo contado', 'error');
+  if (
+    input.value.trim() === '' ||
+    !Number.isFinite(efectivoContado) ||
+    efectivoContado < 0
+  ) {
+    return showToast('Ingresa un efectivo contado válido', 'error');
   }
 
-  const { error } = await supabaseClient
-    .from('turnos_caja')
-    .update({
-      estado: 'cerrado',
-      efectivo_final: efectivoContado,
-      cierre: new Date().toISOString()
-    })
-    .eq('id', state.turnoActivo.id);
+  const btn = document.querySelector('#caja-status-card button');
+  if (btn) btn.disabled = true;
 
-  if (error) {
-    return showToast(error.message, 'error');
+  try {
+    const { data, error } = await supabaseClient
+      .from('turnos_caja')
+      .update({
+        estado: 'cerrado',
+        efectivo_contado: efectivoContado,
+        cierre: new Date().toISOString()
+      })
+      .eq('id', state.turnoActivo.id)
+      .eq('estado', 'abierto')
+      .select();
+
+    if (error) {
+      console.error('Error al cerrar turno:', error);
+      showToast(error.message, 'error');
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    if (!data || data.length === 0) {
+      showToast('El turno no existe o ya fue cerrado', 'error');
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    state.turnoActivo = null;
+
+    await loadCajasYTurno();
+
+    showToast('¡Turno cerrado correctamente!', 'success');
+
+  } catch (err) {
+    console.error(err);
+    showToast('Error inesperado al cerrar caja', 'error');
+    if (btn) btn.disabled = false;
   }
-
-  state.turnoActivo = null;
-  updateTurnoUI();
-
-  showToast('Turno cerrado correctamente', 'success');
 };
+
 
 // ============================================================
 // EVENTOS DE LA APLICACIÓN
