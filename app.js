@@ -1,8 +1,8 @@
 // ============================================================
 // CONFIGURACIÓN SUPABASE
 // ============================================================
-const SUPABASE_URL = 'https://TU-PROYECTO.supabase.co';
-const SUPABASE_ANON_KEY = 'TU-ANON-PUBLIC-KEY';
+const SUPABASE_URL = 'https://acuixtombyqoebgsfljl.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_QOk7VDgfKBAPAEBAQSFETA_EPOs_9TI';
 
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
