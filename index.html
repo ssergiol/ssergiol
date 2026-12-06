@@ -312,12 +312,150 @@
         </div>
       </section>
 
-      <!-- CONTROL DE CAJA -->
-      <section id="view-caja" class="view-section">
-        <div class="caja-grid">
-          <div class="card" id="caja-status-card"></div>
-        </div>
-      </section>
+      
+<!-- CONTROL DE CAJA -->
+<section id="view-caja" class="view-section">
+
+  <!-- APERTURA Y CIERRE DE CAJA -->
+  <div class="caja-grid">
+    <div class="card" id="caja-status-card"></div>
+  </div>
+
+  <!-- RESUMEN GENERAL -->
+  <div class="card" style="margin-top:20px;">
+    <h3>Resumen General de Diferencias</h3>
+    <p class="subtitle">Balance de todos los cierres encontrados con los filtros aplicados</p>
+
+    <div class="form-grid-3" style="margin-top:20px;">
+
+      <div class="card">
+        <span class="subtitle">Total de cierres</span>
+        <h2 id="cierre-total-registros">0</h2>
+      </div>
+
+      <div class="card">
+        <span class="subtitle">Total de faltantes</span>
+        <h2 id="cierre-total-faltantes" style="color:#dc2626;">$0.00</h2>
+      </div>
+
+      <div class="card">
+        <span class="subtitle">Total de sobrantes</span>
+        <h2 id="cierre-total-sobrantes" style="color:#16a34a;">$0.00</h2>
+      </div>
+
+      <div class="card">
+        <span class="subtitle">Cierres correctos</span>
+        <h2 id="cierre-total-correctos">0</h2>
+      </div>
+
+      <div class="card">
+        <span class="subtitle">Balance neto</span>
+        <h2 id="cierre-balance-neto">$0.00</h2>
+      </div>
+
+      <div class="card">
+        <span class="subtitle">Diferencia absoluta</span>
+        <h2 id="cierre-diferencia-total">$0.00</h2>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- FILTROS -->
+  <div class="card" style="margin-top:20px;">
+    <h3>Filtrar Cierres de Caja</h3>
+
+    <div class="form-grid-3" style="margin-top:15px;">
+
+      <div class="form-group">
+        <label for="filtro-cierre-desde">Fecha inicial</label>
+        <input type="date" id="filtro-cierre-desde">
+      </div>
+
+      <div class="form-group">
+        <label for="filtro-cierre-hasta">Fecha final</label>
+        <input type="date" id="filtro-cierre-hasta">
+      </div>
+
+      <div class="form-group">
+        <label for="filtro-cierre-cajero">Cajero</label>
+        <select id="filtro-cierre-cajero">
+          <option value="">Todos los cajeros</option>
+        </select>
+      </div>
+
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:15px;">
+      <button class="btn btn-primary" id="btn-filtrar-cierres" type="button">
+        <i data-lucide="search"></i> Buscar
+      </button>
+
+      <button class="btn btn-secondary" id="btn-limpiar-filtros" type="button">
+        Limpiar filtros
+      </button>
+    </div>
+  </div>
+
+  <!-- HISTORIAL DE CIERRES -->
+  <div class="card" style="margin-top:20px;">
+
+    <h3>Historial de Cierres de Caja</h3>
+    <p class="subtitle">Consulta los cierres de todos los cajeros</p>
+
+    <div class="table-card" style="margin-top:15px;overflow-x:auto;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Cajero</th>
+            <th>Apertura</th>
+            <th>Cierre</th>
+            <th>Efectivo inicial</th>
+            <th>Ventas efectivo</th>
+            <th>Entradas</th>
+            <th>Retiros</th>
+            <th>Esperado</th>
+            <th>Contado</th>
+            <th>Diferencia</th>
+            <th>Estado</th>
+            <th>Detalle</th>
+          </tr>
+        </thead>
+
+        <tbody id="historial-cierres-tbody">
+          <tr>
+            <td colspan="12">Cargando cierres...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p id="cierres-resultados" class="subtitle" style="margin-top:15px;">
+      0 cierres encontrados
+    </p>
+
+  </div>
+
+  <!-- HISTORIAL DE MOVIMIENTOS DE LA CAJA ACTUAL -->
+  <div class="card" style="margin-top:20px;">
+    <h3>Movimientos del Turno Actual</h3>
+
+    <div class="table-card" style="overflow-x:auto;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Tipo</th>
+            <th>Concepto</th>
+            <th>Monto</th>
+          </tr>
+        </thead>
+        <tbody id="movimientos-caja-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</section>
 
     </main>
   </div>
