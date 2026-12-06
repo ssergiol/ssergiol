@@ -1076,32 +1076,20 @@ async function consultarTodasLasPaginas(tabla, columnas, filtros) {
 // ============================================================
 
 
+
 async function loadHistorialCajas() {
 
   const tbody = document.getElementById(
     'historial-cierres-tbody'
   );
 
-  if (!tbody || !state.user) return;
+  if (!tbody) return;
 
-  let query = supabaseClient
-    .from('turnos_caja')
-    .select(`
-      id,
-      cajero_id,
-      caja_id,
-      apertura,
-      cierre,
-      efectivo_inicial,
-      efectivo_esperado,
-      efectivo_contado,
-      diferencia,
-      estado
-    `)
-    .eq('estado', 'cerrado')
-    .order('cierre', { ascending: false });
+  tbody.innerHTML = `
+    <tr><td colspan="12">Cargando auditoría...</td></tr>
+  `;
 
-  // FILTRO POR FECHA
+  // FILTROS
   const desde = document.getElementById(
     'filtro-cierre-desde'
   )?.value;
@@ -1113,6 +1101,13 @@ async function loadHistorialCajas() {
   const cajero = document.getElementById(
     'filtro-cierre-cajero'
   )?.value;
+
+  // CONSULTAR TURNOS
+  let query = supabaseClient
+    .from('turnos_caja')
+    .select('*')
+    .eq('estado', 'cerrado')
+    .order('cierre', { ascending: false });
 
   if (desde) {
     query = query.gte('cierre', desde + 'T00:00:00');
@@ -1126,53 +1121,146 @@ async function loadHistorialCajas() {
     query = query.eq('cajero_id', cajero);
   }
 
-  const { data, error } = await query;
+  const { data: turnos, error } = await query;
 
   if (error) {
-    console.error('Error cargando auditoría:', error);
-    return showToast(error.message, 'error');
+    console.error(error);
+    showToast(error.message, 'error');
+    return;
   }
 
-  const cierres = data || [];
+  const cierres = turnos || [];
 
-  // CONSULTAR NOMBRES DE CAJEROS
+  if (!cierres.length) {
+    tbody.innerHTML = `
+      <tr><td colspan="12">No hay cierres encontrados</td></tr>
+    `;
+
+    renderAuditoriaCajas([]);
+    return;
+  }
+
+  const turnoIds = cierres.map(t => t.id);
+
+  // CONSULTAR VENTAS
+  const { data: ventas, error: errorVentas } =
+    await supabaseClient
+      .from('ventas')
+      .select('turno_id,total,metodo_pago,estado')
+      .in('turno_id', turnoIds);
+
+  if (errorVentas) {
+    console.error(errorVentas);
+    showToast(errorVentas.message, 'error');
+    return;
+  }
+
+  // CONSULTAR MOVIMIENTOS
+  const { data: movimientos, error: errorMovimientos } =
+    await supabaseClient
+      .from('movimientos_caja')
+      .select('turno_id,tipo,monto')
+      .in('turno_id', turnoIds);
+
+  if (errorMovimientos) {
+    console.error(errorMovimientos);
+    showToast(errorMovimientos.message, 'error');
+    return;
+  }
+
+  // CONSULTAR CAJEROS
   const cajeroIds = [
     ...new Set(cierres.map(t => t.cajero_id).filter(Boolean))
   ];
 
-  let perfiles = [];
-
-  if (cajeroIds.length) {
-    const resultado = await supabaseClient
+  const { data: perfiles, error: errorPerfiles } =
+    await supabaseClient
       .from('perfiles')
       .select('id,nombre')
       .in('id', cajeroIds);
 
-    if (resultado.error) {
-      console.error(resultado.error);
-      return showToast(resultado.error.message, 'error');
-    }
-
-    perfiles = resultado.data || [];
+  if (errorPerfiles) {
+    console.error(errorPerfiles);
+    showToast(errorPerfiles.message, 'error');
+    return;
   }
 
   const nombres = Object.fromEntries(
-    perfiles.map(p => [p.id, p.nombre])
+    (perfiles || []).map(p => [p.id, p.nombre])
   );
 
-  // TABLA
+  // AGRUPAR VENTAS
+  const ventasPorTurno = {};
+
+  (ventas || []).forEach(v => {
+
+    if (v.estado !== 'completada') return;
+
+    if (!ventasPorTurno[v.turno_id]) {
+      ventasPorTurno[v.turno_id] = 0;
+    }
+
+    if (v.metodo_pago === 'efectivo') {
+      ventasPorTurno[v.turno_id] += Number(v.total || 0);
+    }
+
+  });
+
+  // AGRUPAR MOVIMIENTOS
+  const movimientosPorTurno = {};
+
+  (movimientos || []).forEach(m => {
+
+    if (!movimientosPorTurno[m.turno_id]) {
+      movimientosPorTurno[m.turno_id] = {
+        entradas: 0,
+        retiros: 0
+      };
+    }
+
+    const monto = Number(m.monto || 0);
+
+    if (m.tipo === 'entrada') {
+      movimientosPorTurno[m.turno_id].entradas += monto;
+    }
+
+    if (m.tipo === 'retiro' || m.tipo === 'salida') {
+      movimientosPorTurno[m.turno_id].retiros += monto;
+    }
+
+  });
+
+  // GENERAR TABLA
   tbody.innerHTML = cierres.map(t => {
 
-    const diferencia = Number(t.diferencia || 0);
+    const inicial = Number(t.efectivo_inicial || 0);
+
+    const ventaEfectivo =
+      ventasPorTurno[t.id] || 0;
+
+    const mov = movimientosPorTurno[t.id] || {
+      entradas: 0,
+      retiros: 0
+    };
+
+    const esperado =
+      inicial +
+      ventaEfectivo +
+      mov.entradas -
+      mov.retiros;
+
+    const contado = Number(t.efectivo_contado || 0);
+
+    const diferencia = contado - esperado;
 
     const estado =
-      diferencia < 0 ? 'Faltante' :
-      diferencia > 0 ? 'Sobrante' :
+      diferencia < -0.009 ? 'Faltante' :
+      diferencia > 0.009 ? 'Sobrante' :
       'Correcto';
 
     const color =
-      diferencia < 0 ? '#dc2626' :
-      diferencia > 0 ? '#16a34a' :
+      diferencia < -0.009 ? '#dc2626' :
+      diferencia > 0.009 ? '#16a34a' :
       'inherit';
 
     return `
@@ -1185,17 +1273,17 @@ async function loadHistorialCajas() {
           ? new Date(t.cierre).toLocaleString()
           : '-'}</td>
 
-        <td>$${Number(t.efectivo_inicial || 0).toFixed(2)}</td>
+        <td>$${inicial.toFixed(2)}</td>
 
-        <td>No disponible</td>
+        <td>$${ventaEfectivo.toFixed(2)}</td>
 
-        <td>No disponible</td>
+        <td>$${mov.entradas.toFixed(2)}</td>
 
-        <td>No disponible</td>
+        <td>$${mov.retiros.toFixed(2)}</td>
 
-        <td>$${Number(t.efectivo_esperado || 0).toFixed(2)}</td>
+        <td>$${esperado.toFixed(2)}</td>
 
-        <td>$${Number(t.efectivo_contado || 0).toFixed(2)}</td>
+        <td>$${contado.toFixed(2)}</td>
 
         <td>
           <strong style="color:${color}">
@@ -1205,24 +1293,34 @@ async function loadHistorialCajas() {
 
         <td>${estado}</td>
 
-        <td>
-          ${t.notas || '-'}
-        </td>
+        <td>${t.notas || '-'}</td>
       </tr>
     `;
 
   }).join('');
 
-  if (!cierres.length) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="12">No hay cierres encontrados</td>
-      </tr>
-    `;
-  }
+  // ACTUALIZAR RESUMEN GENERAL
+  renderAuditoriaCajas(
+    cierres.map(t => {
 
-  // ACTUALIZAR RESUMEN
-  renderAuditoriaCajas(cierres);
+      const inicial = Number(t.efectivo_inicial || 0);
+      const venta = ventasPorTurno[t.id] || 0;
+      const mov = movimientosPorTurno[t.id] || {
+        entradas: 0,
+        retiros: 0
+      };
+
+      const esperado =
+        inicial + venta + mov.entradas - mov.retiros;
+
+      return {
+        ...t,
+        efectivo_esperado: esperado,
+        diferencia: Number(t.efectivo_contado || 0) - esperado
+      };
+
+    })
+  );
 
   const resultados = document.getElementById(
     'cierres-resultados'
