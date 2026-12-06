@@ -567,12 +567,16 @@ window.abrirTurnoCaja = async function() {
 };
 
  
+
 window.cerrarTurnoCaja = async function() {
   if (!state.turnoActivo) {
     return showToast('No hay un turno abierto', 'error');
   }
 
-  const input = document.getElementById('cierre-efectivo-contado');
+  const input = document.getElementById(
+    'cierre-efectivo-contado'
+  );
+
   const efectivoContado = Number(input.value);
 
   if (
@@ -580,52 +584,67 @@ window.cerrarTurnoCaja = async function() {
     !Number.isFinite(efectivoContado) ||
     efectivoContado < 0
   ) {
-    return showToast('Ingresa un efectivo contado válido', 'error');
+    return showToast('Ingresa un efectivo válido', 'error');
   }
 
-  const btn = document.querySelector('#caja-status-card button');
+  const btn = document.querySelector(
+    '#caja-status-card button'
+  );
+
   if (btn) btn.disabled = true;
 
   try {
-    const { data, error } = await supabaseClient
-      .from('turnos_caja')
-      .update({
-        estado: 'cerrado',
-        efectivo_contado: efectivoContado,
-        cierre: new Date().toISOString()
-      })
-      .eq('id', state.turnoActivo.id)
-      .eq('estado', 'abierto')
-      .select();
+    const { data, error } = await supabaseClient.rpc(
+      'cerrar_turno_caja',
+      {
+        p_turno_id: state.turnoActivo.id,
+        p_efectivo_contado: efectivoContado
+      }
+    );
 
-    if (error) {
-      console.error('Error al cerrar turno:', error);
-      showToast(error.message, 'error');
-      if (btn) btn.disabled = false;
-      return;
-    }
+    if (error) throw error;
 
-    if (!data || data.length === 0) {
-      showToast('El turno no existe o ya fue cerrado', 'error');
-      if (btn) btn.disabled = false;
-      return;
-    }
+    const d = data;
+
+    alert(
+      'RESUMEN DE CIERRE DE CAJA\n\n' +
+      'Efectivo inicial: $' +
+      Number(d.efectivo_inicial).toFixed(2) + '\n' +
+      'Ventas efectivo: $' +
+      Number(d.ventas_efectivo).toFixed(2) + '\n' +
+      'Entradas: $' +
+      Number(d.entradas).toFixed(2) + '\n' +
+      'Retiros: $' +
+      Number(d.retiros).toFixed(2) + '\n\n' +
+      'Esperado: $' +
+      Number(d.efectivo_esperado).toFixed(2) + '\n' +
+      'Contado: $' +
+      Number(d.efectivo_contado).toFixed(2) + '\n' +
+      'Diferencia: $' +
+      Number(d.diferencia).toFixed(2)
+    );
 
     state.turnoActivo = null;
+    updateTurnoUI();
 
     await loadCajasYTurno();
+    await loadHistorialCajas();
 
-    showToast('¡Turno cerrado correctamente!', 'success');
+    showToast(
+      'Cierre registrado correctamente',
+      'success'
+    );
 
-  } catch (err) {
-    console.error(err);
-    showToast('Error inesperado al cerrar caja', 'error');
+  } catch (error) {
+    console.error('Error al cerrar caja:', error);
+    showToast(error.message, 'error');
+
     if (btn) btn.disabled = false;
   }
 };
 
 
-// ============================================================
+// ===========================================================
 // EVENTOS DE LA APLICACIÓN
 // ============================================================
 
@@ -695,6 +714,10 @@ function setupEventListeners() {
           titles[view] || 'Abarrotes POS';
 
         if (view === 'ventas') loadHistorialVentas();
+        if (view === 'caja') {
+  loadHistorialMovimientosCaja();
+  loadHistorialCajas();
+}
       });
     });
 
@@ -845,6 +868,135 @@ function setupEventListeners() {
 // REGISTRO DE PRODUCTOS
 // ============================================================
 
+window.registrarMovimientoCaja = async function() {
+  if (!state.turnoActivo) {
+    return showToast('No hay caja abierta', 'error');
+  }
+
+  const tipo = document.getElementById(
+    'movimiento-tipo'
+  ).value;
+
+  const concepto = document.getElementById(
+    'movimiento-concepto'
+  ).value.trim();
+
+  const montoInput = document.getElementById(
+    'movimiento-monto'
+  );
+
+  const monto = Number(montoInput.value);
+
+  if (!concepto) {
+    return showToast('Ingresa el concepto', 'error');
+  }
+
+  if (
+    montoInput.value.trim() === '' ||
+    !Number.isFinite(monto) ||
+    monto <= 0
+  ) {
+    return showToast('Ingresa un monto válido', 'error');
+  }
+
+  const { error } = await supabaseClient.rpc(
+    'registrar_movimiento_caja',
+    {
+      p_turno_id: state.turnoActivo.id,
+      p_tipo: tipo,
+      p_concepto: concepto,
+      p_monto: monto
+    }
+  );
+
+  if (error) {
+    console.error(error);
+    return showToast(error.message, 'error');
+  }
+
+  montoInput.value = '';
+  document.getElementById(
+    'movimiento-concepto'
+  ).value = '';
+
+  showToast('Movimiento registrado correctamente', 'success');
+
+  await loadHistorialMovimientosCaja();
+};
+
+async function loadHistorialMovimientosCaja() {
+  const tbody = document.getElementById(
+    'movimientos-caja-tbody'
+  );
+
+  if (!tbody) return;
+
+  if (!state.turnoActivo) {
+    tbody.innerHTML = '';
+    return;
+  }
+
+  const { data, error } = await supabaseClient
+    .from('movimientos_caja')
+    .select('*')
+    .eq('turno_id', state.turnoActivo.id)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error(error);
+    return showToast(error.message, 'error');
+  }
+
+  tbody.innerHTML = (data || []).map(m => `
+    <tr>
+      <td>${new Date(m.created_at).toLocaleString()}</td>
+      <td>${m.tipo}</td>
+      <td>${m.concepto || '-'}</td>
+      <td>$${Number(m.monto).toFixed(2)}</td>
+    </tr>
+  `).join('');
+}
+
+async function loadHistorialCajas() {
+  const tbody = document.getElementById(
+    'historial-cierres-tbody'
+  );
+
+  if (!tbody || !state.user) return;
+
+  const { data, error } = await supabaseClient
+    .from('turnos_caja')
+    .select('*')
+    .eq('cajero_id', state.user.id)
+    .eq('estado', 'cerrado')
+    .order('cierre', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    console.error(error);
+    return showToast(error.message, 'error');
+  }
+
+  tbody.innerHTML = (data || []).map(t => `
+    <tr>
+      <td>${new Date(t.apertura).toLocaleString()}</td>
+      <td>${t.cierre ? new Date(t.cierre).toLocaleString() : '-'}</td>
+      <td>$${Number(t.efectivo_inicial).toFixed(2)}</td>
+      <td>$${Number(t.efectivo_esperado || 0).toFixed(2)}</td>
+      <td>$${Number(t.efectivo_contado || 0).toFixed(2)}</td>
+      <td>
+        <strong style="color:${
+          Number(t.diferencia) < 0 ? '#dc2626' :
+          Number(t.diferencia) > 0 ? '#16a34a' :
+          'inherit'
+        }">
+          $${Number(t.diferencia || 0).toFixed(2)}
+        </strong>
+      </td>
+    </tr>
+  `).join('');
+}
+
 async function guardarNuevoProducto() {
   const producto = {
     sku: document.getElementById('prod-sku').value.trim(),
@@ -881,6 +1033,7 @@ async function guardarNuevoProducto() {
 
   await loadProductos();
 }
+
 
 // ============================================================
 // FIN DE LA APLICACIÓN
