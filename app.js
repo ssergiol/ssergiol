@@ -1006,123 +1006,53 @@ function mostrarFecha(fecha) {
 // ============================================================
 
 async function loadHistorialCajas() {
-  const tbody = document.getElementById(
-    'historial-cierres-tbody'
-  );
+  const tbody = document.getElementById('historial-cierres-tbody');
 
   if (!tbody || !state.user) return;
 
-  tbody.innerHTML = `
-    <tr><td colspan="12">Cargando historial...</td></tr>
-  `;
+  const { data, error } = await supabaseClient
+    .from('turnos_caja')
+    .select(`
+      id,
+      cajero_id,
+      caja_id,
+      apertura,
+      cierre,
+      efectivo_inicial,
+      efectivo_esperado,
+      efectivo_contado,
+      diferencia,
+      estado
+    `)
+    .eq('estado', 'cerrado')
+    .order('cierre', { ascending: false })
+    .limit(500);
 
-  try {
-    // IMPORTANTE:
-    // No filtramos por cajero_id porque queremos todos
-    // los cierres visibles para el usuario según RLS.
-
-    const { data, error } = await supabaseClient
-      .from('turnos_caja')
-      .select(`
-        id,
-        cajero_id,
-        caja_id,
-        apertura,
-        cierre,
-        efectivo_inicial,
-        ventas_efectivo,
-        entradas,
-        retiros,
-        efectivo_esperado,
-        efectivo_contado,
-        diferencia,
-        estado
-      `)
-      .eq('estado', 'cerrado')
-      .order('cierre', { ascending: false });
-
-    if (error) throw error;
-
-    const cierres = data || [];
-
-    // Consultar nombres de los cajeros
-    const cajeroIds = [
-      ...new Set(cierres.map(t => t.cajero_id).filter(Boolean))
-    ];
-
-    let perfiles = [];
-
-    if (cajeroIds.length > 0) {
-      const { data: usuarios, error: errorPerfiles } =
-        await supabaseClient
-          .from('perfiles')
-          .select('id, nombre')
-          .in('id', cajeroIds);
-
-      if (errorPerfiles) throw errorPerfiles;
-
-      perfiles = usuarios || [];
-    }
-
-    const nombresCajeros = new Map(
-      perfiles.map(p => [p.id, p.nombre])
-    );
-
-    historialCierresCaja = cierres.map(t => ({
-      ...t,
-      nombre_cajero:
-        nombresCajeros.get(t.cajero_id) || 'Cajero sin nombre'
-    }));
-
-    // Actualizar selector de cajeros
-    const selector = document.getElementById(
-      'filtro-cierre-cajero'
-    );
-
-    if (selector) {
-      const seleccionado = selector.value;
-
-      selector.innerHTML = `
-        <option value="">Todos los cajeros</option>
-      `;
-
-      const cajerosUnicos = new Map();
-
-      historialCierresCaja.forEach(t => {
-        if (t.cajero_id) {
-          cajerosUnicos.set(
-            t.cajero_id,
-            t.nombre_cajero
-          );
-        }
-      });
-
-      cajerosUnicos.forEach((nombre, id) => {
-        const option = document.createElement('option');
-        option.value = id;
-        option.textContent = nombre;
-        selector.appendChild(option);
-      });
-
-      if (cajerosUnicos.has(seleccionado)) {
-        selector.value = seleccionado;
-      }
-    }
-
-    aplicarFiltrosCierres();
-
-  } catch (error) {
+  if (error) {
     console.error('Error cargando cierres:', error);
-
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="12">Error al cargar los cierres</td>
-      </tr>
-    `;
-
-    showToast(error.message, 'error');
+    return showToast(error.message, 'error');
   }
+
+  tbody.innerHTML = (data || []).map(t => `
+    <tr>
+      <td>${new Date(t.apertura).toLocaleString()}</td>
+      <td>${t.cierre ? new Date(t.cierre).toLocaleString() : '-'}</td>
+      <td>$${Number(t.efectivo_inicial || 0).toFixed(2)}</td>
+      <td>$${Number(t.efectivo_esperado || 0).toFixed(2)}</td>
+      <td>$${Number(t.efectivo_contado || 0).toFixed(2)}</td>
+      <td>
+        <strong style="color:${
+          Number(t.diferencia) < 0 ? '#dc2626' :
+          Number(t.diferencia) > 0 ? '#16a34a' :
+          'inherit'
+        }">
+          $${Number(t.diferencia || 0).toFixed(2)}
+        </strong>
+      </td>
+    </tr>
+  `).join('');
 }
+
 
 
 // ============================================================
