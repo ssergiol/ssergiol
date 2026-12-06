@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Abarrotes POS | Sistema de Ventas e Inventario</title>
+  <!-- Iconos Lucide & Fuente Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Supabase JS Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- PANTALLA DE LOGIN -->
+  <div id="login-screen" class="login-overlay">
+    <div class="login-card">
+      <div class="brand-logo">
+        <i data-lucide="store"></i>
+        <h2 id="login-store-name">Abarrotes POS</h2>
+      </div>
+      <p class="subtitle">Inicia sesión con tu cuenta de cajero o administrador</p>
+      <form id="login-form">
+        <div class="form-group">
+          <label>Correo electrónico</label>
+          <input type="email" id="login-email" placeholder="cajero@tienda.com" required />
+        </div>
+        <div class="form-group">
+          <label>Contraseña</label>
+          <input type="password" id="login-password" placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-login">Entrar al Sistema</button>
+      </form>
+      <div class="demo-hint">
+        <small>Configura tus credenciales de Supabase en <code>app.js</code></small>
+      </div>
+    </div>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="app-container" class="app-layout hidden">
+    
+    <!-- SIDEBAR DE NAVEGACIÓN -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-box">
+          <i data-lucide="shopping-bag"></i>
+        </div>
+        <span id="sidebar-store-name" class="store-title">Mi Tienda</span>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="pos">
+          <i data-lucide="scan-barcode"></i> <span>Punto de Venta</span>
+        </button>
+        <button class="nav-item" data-view="inventario">
+          <i data-lucide="package"></i> <span>Inventario</span>
+        </button>
+        <button class="nav-item" data-view="compras">
+          <i data-lucide="truck"></i> <span>Compras</span>
+        </button>
+        <button class="nav-item" data-view="ventas">
+          <i data-lucide="receipt"></i> <span>Historial Ventas</span>
+        </button>
+        <button class="nav-item" data-view="caja">
+          <i data-lucide="wallet"></i> <span>Control de Caja</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="nav-item" id="btn-open-settings">
+          <i data-lucide="palette"></i> <span>Personalizar</span>
+        </button>
+        <button class="nav-item text-danger" id="btn-logout">
+          <i data-lucide="log-out"></i> <span>Cerrar Sesión</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="main-content">
+      <!-- TOPBAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="view-title">Punto de Venta</h1>
+          <span id="turno-badge" class="badge badge-danger">Caja Cerrada</span>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-theme-toggle" class="icon-btn" title="Cambiar tema">
+            <i data-lucide="moon"></i>
+          </button>
+          <div class="user-pill">
+            <i data-lucide="user-circle"></i>
+            <span id="user-name-display">Cargando...</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- VISTA 1: PUNTO DE VENTA (POS) -->
+      <section id="view-pos" class="view-section active pos-grid">
+        <!-- Catálogo de Productos -->
+        <div class="pos-catalog">
+          <div class="search-bar-container">
+            <div class="search-input-wrapper">
+              <i data-lucide="search"></i>
+              <input type="text" id="pos-search" placeholder="Buscar por nombre, SKU o escanear código de barras (Enter)..." autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="categories-bar" id="pos-categories">
+            <button class="cat-chip active" data-cat="all">Todos</button>
+          </div>
+
+          <div class="products-grid" id="pos-products-grid">
+            <!-- Tarjetas generadas dinámicamente -->
+          </div>
+        </div>
+
+        <!-- Ticket / Carrito -->
+        <div class="pos-cart">
+          <div class="cart-header">
+            <h3><i data-lucide="shopping-cart"></i> Ticket Actual</h3>
+            <button id="btn-clear-cart" class="btn-text text-danger">Vaciar</button>
+          </div>
+
+          <div class="cart-items" id="cart-items-container">
+            <div class="empty-state">
+              <i data-lucide="scan"></i>
+              <p>Escanea o selecciona productos para comenzar</p>
+            </div>
+          </div>
+
+          <div class="cart-summary">
+            <div class="summary-row">
+              <span>Subtotal</span>
+              <span id="cart-subtotal">$0.00</span>
+            </div>
+            <div class="summary-row">
+              <span>Descuento Global ($)</span>
+              <input type="number" id="cart-discount" value="0" min="0" step="0.50" class="input-sm" />
+            </div>
+            <div class="summary-row total-row">
+              <span>TOTAL</span>
+              <span id="cart-total">$0.00</span>
+            </div>
+
+            <div class="payment-box">
+              <div class="form-row">
+                <select id="payment-method" class="input-select">
+                  <option value="efectivo">Efectivo</option>
+                  <option value="tarjeta">Tarjeta</option>
+                  <option value="transferencia">Transferencia</option>
+                  <option value="mixto">Mixto</option>
+                </select>
+                <input type="number" id="payment-received" placeholder="Recibido ($)" step="0.50" />
+              </div>
+              <div class="change-display">
+                <span>Cambio:</span>
+                <strong id="payment-change">$0.00</strong>
+              </div>
+            </div>
+
+            <button id="btn-checkout" class="btn btn-primary btn-lg btn-block" disabled>
+              <i data-lucide="check-circle"></i> Cobrar Venta (F2)
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA 2: INVENTARIO -->
+      <section id="view-inventario" class="view-section">
+        <div class="section-toolbar">
+          <input type="text" id="inv-search" placeholder="Filtrar productos en inventario..." class="input-search" />
+          <div class="toolbar-actions">
+            <label class="checkbox-label">
+              <input type="checkbox" id="filter-low-stock" /> Solo bajo stock
+            </label>
+            <button id="btn-new-product" class="btn btn-primary">
+              <i data-lucide="plus"></i> Nuevo Producto
+            </button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Producto</th>
+                <th>Categoría</th>
+                <th>Costo</th>
+                <th>Precio</th>
+                <th>Stock</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="inventario-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VISTA 3: COMPRAS A PROVEEDORES -->
+      <section id="view-compras" class="view-section">
+        <div class="card">
+          <h3>Registrar Entrada por Compra</h3>
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label>Proveedor</label>
+              <select id="compra-proveedor"></select>
+            </div>
+            <div class="form-group">
+              <label>Folio / Factura Proveedor</label>
+              <input type="text" id="compra-referencia" placeholder="Ej. FAC-9921" />
+            </div>
+            <div class="form-group">
+              <label>Notas</label>
+              <input type="text" id="compra-notas" placeholder="Observaciones..." />
+            </div>
+          </div>
+
+          <div class="compra-add-bar">
+            <select id="compra-producto-select"></select>
+            <input type="number" id="compra-cantidad" placeholder="Cantidad" min="0.01" step="0.01" />
+            <input type="number" id="compra-costo" placeholder="Costo Unitario ($)" min="0" step="0.01" />
+            <button id="btn-add-compra-item" class="btn btn-secondary">Agregar</button>
+          </div>
+
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th>Cantidad</th>
+                <th>Costo Unit.</th>
+                <th>Subtotal</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="compra-items-tbody"></tbody>
+          </table>
+
+          <div class="compra-footer">
+            <h4>Total Compra: <span id="compra-total">$0.00</span></h4>
+            <button id="btn-save-compra" class="btn btn-primary">Guardar Compra y Sumar Stock</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA 4: HISTORIAL DE VENTAS -->
+      <section id="view-ventas" class="view-section">
+        <div class="table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Folio</th>
+                <th>Fecha</th>
+                <th>Método Pago</th>
+                <th>Subtotal</th>
+                <th>Descuento</th>
+                <th>Total</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="ventas-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VISTA 5: CONTROL DE CAJA -->
+      <section id="view-caja" class="view-section">
+        <div class="caja-grid">
+          <div class="card" id="caja-status-card">
+            <!-- Dinámico según turno abierto o cerrado -->
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL PERSONALIZACIÓN -->
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Personalizar Punto de Venta</h3>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Nombre de la Tienda</label>
+          <input type="text" id="custom-store-name" placeholder="Abarrotes La Esquina" />
+        </div>
+        <div class="form-group">
+          <label>Color Principal</label>
+          <div class="color-swatches">
+            <button class="swatch" data-color="#2563eb" style="background:#2563eb"></button>
+            <button class="swatch" data-color="#10b981" style="background:#10b981"></button>
+            <button class="swatch" data-color="#8b5cf6" style="background:#8b5cf6"></button>
+            <button class="swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
+            <button class="swatch" data-color="#e11d48" style="background:#e11d48"></button>
+            <input type="color" id="custom-primary-color" value="#2563eb" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Mensaje pie de ticket</label>
+          <input type="text" id="custom-ticket-msg" placeholder="¡Gracias por su compra!" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-save-settings" class="btn btn-primary">Guardar Cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL AJUSTE DE STOCK -->
+  <div id="modal-ajuste" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="ajuste-prod-title">Ajustar Inventario</h3>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="ajuste-prod-id" />
+        <div class="form-group">
+          <label>Tipo de Movimiento</label>
+          <select id="ajuste-tipo">
+            <option value="entrada">Entrada (+)</option>
+            <option value="salida">Salida (-)</option>
+            <option value="merma">Merma (-)</option>
+            <option value="ajuste">Ajuste (+/-)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Cantidad (usa negativo para restar si eliges Ajuste)</label>
+          <input type="number" id="ajuste-cantidad" step="0.01" required />
+        </div>
+        <div class="form-group">
+          <label>Motivo</label>
+          <input type="text" id="ajuste-motivo" placeholder="Ej. Producto caducado, conteo físico..." />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-confirm-ajuste" class="btn btn-primary">Aplicar Ajuste</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL NUEVO PRODUCTO -->
+  <div id="modal-producto" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Nuevo Producto</h3>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>SKU *</label>
+            <input type="text" id="prod-sku" placeholder="ABR-101" required />
+          </div>
+          <div class="form-group">
+            <label>Código de Barras</label>
+            <input type="text" id="prod-barcode" placeholder="750100..." />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Nombre del Producto *</label>
+          <input type="text" id="prod-nombre" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Categoría</label>
+            <select id="prod-categoria"></select>
+          </div>
+          <div class="form-group">
+            <label>Unidad</label>
+            <select id="prod-unidad">
+              <option value="pieza">Pieza</option>
+              <option value="kg">Kilogramo (kg)</option>
+              <option value="paquete">Paquete</option>
+              <option value="docena">Docena</option>
+              <option value="bolsa">Bolsa</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label>Costo ($)</label>
+            <input type="number" id="prod-costo" step="0.01" value="0" />
+          </div>
+          <div class="form-group">
+            <label>Precio Venta ($)</label>
+            <input type="number" id="prod-precio" step="0.01" value="0" />
+          </div>
+          <div class="form-group">
+            <label>Stock Inicial</label>
+            <input type="number" id="prod-stock" step="0.01" value="0" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-save-product" class="btn btn-primary">Guardar Producto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTIFICACIONES TOAST -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
