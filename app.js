@@ -649,7 +649,21 @@ window.cerrarTurnoCaja = async function() {
 // ============================================================
 
 function setupEventListeners() {
+document.getElementById('btn-filtrar-cierres')
+  ?.addEventListener('click', () => {
+    loadHistorialCajas();
+  });
 
+document.getElementById('btn-limpiar-filtros')
+  ?.addEventListener('click', () => {
+
+    document.getElementById('filtro-cierre-desde').value = '';
+    document.getElementById('filtro-cierre-hasta').value = '';
+    document.getElementById('filtro-cierre-cajero').value = '';
+
+    loadHistorialCajas();
+
+  });
   // LOGIN
   document.getElementById('login-form')
     .addEventListener('submit', async (e) => {
@@ -1061,253 +1075,187 @@ async function consultarTodasLasPaginas(tabla, columnas, filtros) {
 // CARGAR HISTORIAL COMPLETO
 // ============================================================
 
+
 async function loadHistorialCajas() {
 
   const tbody = document.getElementById(
     'historial-cierres-tbody'
   );
 
-  if (!tbody) return;
+  if (!tbody || !state.user) return;
 
-  tbody.innerHTML = `
-    <tr>
-      <td colspan="11">Cargando historial...</td>
-    </tr>
-  `;
+  let query = supabaseClient
+    .from('turnos_caja')
+    .select(`
+      id,
+      cajero_id,
+      caja_id,
+      apertura,
+      cierre,
+      efectivo_inicial,
+      efectivo_esperado,
+      efectivo_contado,
+      diferencia,
+      estado
+    `)
+    .eq('estado', 'cerrado')
+    .order('cierre', { ascending: false });
 
-  try {
+  // FILTRO POR FECHA
+  const desde = document.getElementById(
+    'filtro-cierre-desde'
+  )?.value;
 
-    // 1. Consultar todos los turnos cerrados.
-    const turnos = await consultarTodasLasPaginas(
-      'turnos_caja',
-      `
-        id,
-        cajero_id,
-        caja_id,
-        apertura,
-        cierre,
-        efectivo_inicial,
-        efectivo_esperado,
-        efectivo_contado,
-        diferencia,
-        estado
-      `,
-      q => q
-        .eq('estado', 'cerrado')
-        .order('cierre', { ascending: false })
-    );
+  const hasta = document.getElementById(
+    'filtro-cierre-hasta'
+  )?.value;
 
-    // 2. Obtener los perfiles de los cajeros.
-    const cajeroIds = [
-      ...new Set(turnos.map(t => t.cajero_id).filter(Boolean))
-    ];
+  const cajero = document.getElementById(
+    'filtro-cierre-cajero'
+  )?.value;
 
-    let perfiles = [];
+  if (desde) {
+    query = query.gte('cierre', desde + 'T00:00:00');
+  }
 
-    if (cajeroIds.length) {
-      const { data, error } = await supabaseClient
-        .from('perfiles')
-        .select('id,nombre')
-        .in('id', cajeroIds);
+  if (hasta) {
+    query = query.lte('cierre', hasta + 'T23:59:59.999');
+  }
 
-      if (error) throw error;
+  if (cajero) {
+    query = query.eq('cajero_id', cajero);
+  }
 
-      perfiles = data || [];
-    }
+  const { data, error } = await query;
 
-    const nombresCajeros = {};
-
-    perfiles.forEach(p => {
-      nombresCajeros[p.id] = p.nombre || 'Sin nombre';
-    });
-
-    // 3. Preparar totales por turno.
-    const mapaVentas = {};
-    const mapaEntradas = {};
-    const mapaRetiros = {};
-
-    turnos.forEach(t => {
-      mapaVentas[t.id] = 0;
-      mapaEntradas[t.id] = 0;
-      mapaRetiros[t.id] = 0;
-    });
-
-    // Consultar ventas y movimientos en bloques.
-    const idsTurnos = turnos.map(t => t.id);
-
-    for (let i = 0; i < idsTurnos.length; i += 100) {
-
-      const bloque = idsTurnos.slice(i, i + 100);
-
-      // 4. Ventas en efectivo.
-      const { data: ventas, error: errorVentas } =
-        await supabaseClient
-          .from('ventas')
-          .select('turno_id,total,metodo_pago')
-          .in('turno_id', bloque);
-
-      if (errorVentas) throw errorVentas;
-
-      (ventas || []).forEach(v => {
-
-        if (
-          String(v.metodo_pago).toLowerCase() === 'efectivo'
-        ) {
-          mapaVentas[v.turno_id] += Number(v.total || 0);
-        }
-
-      });
-
-      // 5. Entradas y retiros.
-      const { data: movimientos, error: errorMovimientos } =
-        await supabaseClient
-          .from('movimientos_caja')
-          .select('turno_id,tipo,monto')
-          .in('turno_id', bloque);
-
-      if (errorMovimientos) throw errorMovimientos;
-
-      (movimientos || []).forEach(m => {
-
-        const tipo = String(m.tipo).toLowerCase();
-        const monto = Number(m.monto || 0);
-
-        if (tipo === 'entrada') {
-          mapaEntradas[m.turno_id] += monto;
-        }
-
-        if (
-          tipo === 'retiro' ||
-          tipo === 'salida' ||
-          tipo === 'egreso'
-        ) {
-          mapaRetiros[m.turno_id] += monto;
-        }
-
-      });
-    }
-
-    // 6. Construir historial.
-    state.historialCierres = turnos.map(t => ({
-      ...t,
-      cajero_nombre: nombresCajeros[t.cajero_id] || 'Sin nombre',
-      ventas_efectivo: mapaVentas[t.id] || 0,
-      entradas: mapaEntradas[t.id] || 0,
-      retiros: mapaRetiros[t.id] || 0
-    }));
-
-    // 7. Llenar selector de cajeros.
-    const selector = document.getElementById(
-      'filtro-cierre-cajero'
-    );
-
-    if (selector) {
-
-      const cajeroSeleccionado = selector.value;
-
-      selector.innerHTML =
-        '<option value="">Todos los cajeros</option>' +
-        perfiles.map(p => `
-          <option value="${p.id}">
-            ${p.nombre || 'Sin nombre'}
-          </option>
-        `).join('');
-
-      selector.value = cajeroSeleccionado;
-    }
-
-    // 8. Mostrar resultados.
-    renderAuditoriaCajas();
-
-  } catch (error) {
-
+  if (error) {
     console.error('Error cargando auditoría:', error);
+    return showToast(error.message, 'error');
+  }
 
-    tbody.innerHTML = `
+  const cierres = data || [];
+
+  // CONSULTAR NOMBRES DE CAJEROS
+  const cajeroIds = [
+    ...new Set(cierres.map(t => t.cajero_id).filter(Boolean))
+  ];
+
+  let perfiles = [];
+
+  if (cajeroIds.length) {
+    const resultado = await supabaseClient
+      .from('perfiles')
+      .select('id,nombre')
+      .in('id', cajeroIds);
+
+    if (resultado.error) {
+      console.error(resultado.error);
+      return showToast(resultado.error.message, 'error');
+    }
+
+    perfiles = resultado.data || [];
+  }
+
+  const nombres = Object.fromEntries(
+    perfiles.map(p => [p.id, p.nombre])
+  );
+
+  // TABLA
+  tbody.innerHTML = cierres.map(t => {
+
+    const diferencia = Number(t.diferencia || 0);
+
+    const estado =
+      diferencia < 0 ? 'Faltante' :
+      diferencia > 0 ? 'Sobrante' :
+      'Correcto';
+
+    const color =
+      diferencia < 0 ? '#dc2626' :
+      diferencia > 0 ? '#16a34a' :
+      'inherit';
+
+    return `
       <tr>
-        <td colspan="11">
-          Error: ${error.message}
+        <td>${nombres[t.cajero_id] || 'Sin nombre'}</td>
+
+        <td>${new Date(t.apertura).toLocaleString()}</td>
+
+        <td>${t.cierre
+          ? new Date(t.cierre).toLocaleString()
+          : '-'}</td>
+
+        <td>$${Number(t.efectivo_inicial || 0).toFixed(2)}</td>
+
+        <td>No disponible</td>
+
+        <td>No disponible</td>
+
+        <td>No disponible</td>
+
+        <td>$${Number(t.efectivo_esperado || 0).toFixed(2)}</td>
+
+        <td>$${Number(t.efectivo_contado || 0).toFixed(2)}</td>
+
+        <td>
+          <strong style="color:${color}">
+            $${diferencia.toFixed(2)}
+          </strong>
+        </td>
+
+        <td>${estado}</td>
+
+        <td>
+          ${t.notas || '-'}
         </td>
       </tr>
     `;
 
-    showToast(error.message, 'error');
+  }).join('');
+
+  if (!cierres.length) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="12">No hay cierres encontrados</td>
+      </tr>
+    `;
   }
+
+  // ACTUALIZAR RESUMEN
+  renderAuditoriaCajas(cierres);
+
+  const resultados = document.getElementById(
+    'cierres-resultados'
+  );
+
+  if (resultados) {
+    resultados.textContent =
+      cierres.length + ' cierres encontrados';
+  }
+
 }
+
 
 // ============================================================
 // APLICAR FILTROS Y MOSTRAR RESUMEN
 // ============================================================
 
-function renderAuditoriaCajas() {
-    // Verificar que exista el HTML de auditoría.
-  const elementosAuditoria = [
-    'auditoria-total-cierres',
-    'auditoria-correctos',
-    'auditoria-faltantes',
-    'auditoria-sobrantes',
-    'auditoria-ventas',
-    'auditoria-entradas',
-    'auditoria-retiros',
-    'historial-cierres-tbody'
-  ];
+function renderAuditoriaCajas(cierres = []) {
 
-  const faltantesHTML = elementosAuditoria.filter(
-    id => !document.getElementById(id)
-  );
+  const total = cierres.length;
 
-  if (faltantesHTML.length > 0) {
-    console.error(
-      'Faltan elementos HTML de auditoría:',
-      faltantesHTML
-    );
-
-    return showToast(
-      'Faltan elementos HTML del módulo de auditoría',
-      'error'
-    );
-  }
-
-  const desde = document.getElementById(
-    'filtro-cierre-desde'
-  )?.value || '';
-
-  const hasta = document.getElementById(
-    'filtro-cierre-hasta'
-  )?.value || '';
-
-  const cajero = document.getElementById(
-    'filtro-cierre-cajero'
-  )?.value || '';
-
-  const cierres = state.historialCierres.filter(t => {
-
-    const fecha = t.cierre
-      ? fechaLocalCaja(t.cierre)
-      : '';
-
-    if (desde && fecha < desde) return false;
-    if (hasta && fecha > hasta) return false;
-
-    if (cajero && t.cajero_id !== cajero) {
-      return false;
-    }
-
-    return true;
-
-  });
-
-  // Totales generales.
   let faltantes = 0;
   let sobrantes = 0;
   let correctos = 0;
-  let ventas = 0;
-  let entradas = 0;
-  let retiros = 0;
+  let balanceNeto = 0;
+  let diferenciaAbsoluta = 0;
 
   cierres.forEach(t => {
 
     const diferencia = Number(t.diferencia || 0);
+
+    balanceNeto += diferencia;
+    diferenciaAbsoluta += Math.abs(diferencia);
 
     if (diferencia < 0) {
       faltantes += Math.abs(diferencia);
@@ -1317,122 +1265,38 @@ function renderAuditoriaCajas() {
       correctos++;
     }
 
-    ventas += Number(t.ventas_efectivo || 0);
-    entradas += Number(t.entradas || 0);
-    retiros += Number(t.retiros || 0);
-
   });
 
-  // Actualizar tarjetas.
-  document.getElementById(
-    'auditoria-total-cierres'
-  ).textContent = cierres.length;
+  const actualizar = (id, valor) => {
+    const elemento = document.getElementById(id);
+    if (elemento) elemento.textContent = valor;
+  };
 
-  document.getElementById(
-    'auditoria-correctos'
-  ).textContent = correctos;
+  actualizar('cierre-total-registros', total);
 
-  document.getElementById(
-    'auditoria-faltantes'
-  ).textContent = monedaCaja(faltantes);
-
-  document.getElementById(
-    'auditoria-sobrantes'
-  ).textContent = monedaCaja(sobrantes);
-
-  document.getElementById(
-    'auditoria-ventas'
-  ).textContent = monedaCaja(ventas);
-
-  document.getElementById(
-    'auditoria-entradas'
-  ).textContent = monedaCaja(entradas);
-
-  document.getElementById(
-    'auditoria-retiros'
-  ).textContent = monedaCaja(retiros);
-
-  // Actualizar tabla.
-  const tbody = document.getElementById(
-    'historial-cierres-tbody'
+  actualizar(
+    'cierre-total-faltantes',
+    '$' + faltantes.toFixed(2)
   );
 
-  tbody.innerHTML = cierres.map(t => {
+  actualizar(
+    'cierre-total-sobrantes',
+    '$' + sobrantes.toFixed(2)
+  );
 
-    const diferencia = Number(t.diferencia || 0);
+  actualizar('cierre-total-correctos', correctos);
 
-    let estadoDiferencia = 'Correcto';
-    let color = '#16a34a';
+  actualizar(
+    'cierre-balance-neto',
+    '$' + balanceNeto.toFixed(2)
+  );
 
-    if (diferencia < 0) {
-      estadoDiferencia = 'Faltante';
-      color = '#dc2626';
-    }
-
-    if (diferencia > 0) {
-      estadoDiferencia = 'Sobrante';
-      color = '#16a34a';
-    }
-
-    return `
-      <tr>
-
-        <td>${t.cajero_nombre}</td>
-
-        <td>
-          ${new Date(t.apertura).toLocaleString('es-MX')}
-        </td>
-
-        <td>
-          ${t.cierre
-            ? new Date(t.cierre).toLocaleString('es-MX')
-            : '-'}
-        </td>
-
-        <td>${monedaCaja(t.efectivo_inicial)}</td>
-
-        <td>${monedaCaja(t.ventas_efectivo)}</td>
-
-        <td>${monedaCaja(t.entradas)}</td>
-
-        <td>${monedaCaja(t.retiros)}</td>
-
-        <td>${monedaCaja(t.efectivo_esperado)}</td>
-
-        <td>${monedaCaja(t.efectivo_contado)}</td>
-
-        <td>
-          <strong style="color:${color}">
-            ${monedaCaja(diferencia)}
-          </strong>
-        </td>
-
-        <td>
-          <strong style="color:${color}">
-            ${estadoDiferencia}
-          </strong>
-        </td>
-
-      </tr>
-    `;
-
-  }).join('');
-
-  if (!cierres.length) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="11">
-          No hay cierres para los filtros seleccionados.
-        </td>
-      </tr>
-    `;
-  }
+  actualizar(
+    'cierre-diferencia-total',
+    '$' + diferenciaAbsoluta.toFixed(2)
+  );
 
 }
-
-// ============================================================
-// BOTONES DE FILTROS
-// ============================================================
 
 function aplicarFiltrosCierres() {
   renderAuditoriaCajas();
