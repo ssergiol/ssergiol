@@ -611,6 +611,8 @@ window.cerrarTurnoCaja = async function() {
       'Efectivo inicial: $' +
       Number(d.efectivo_inicial).toFixed(2) + '\n' +
       'Ventas efectivo: $' +
+      'Ventas tarjeta: $' +
+      Number(d.ventas_tarjeta).toFixed(2) + '\n' +
       Number(d.ventas_efectivo).toFixed(2) + '\n' +
       'Entradas: $' +
       Number(d.entradas).toFixed(2) + '\n' +
